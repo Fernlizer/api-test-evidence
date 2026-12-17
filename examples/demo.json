@@ -1,0 +1,50 @@
+{
+  "title": "DEMO · Local document service",
+  "origin": "http://127.0.0.1:8300",
+  "hide": ["owner"],
+  "cases": [
+    {
+      "id": "T01",
+      "name": "Export a document",
+      "steps": [
+        {
+          "name": "Create",
+          "method": "POST",
+          "path": "/exports",
+          "body": { "format": "pdf" },
+          "status": 202,
+          "fields": { "state": "queued" },
+          "save": { "job": "id" }
+        },
+        {
+          "name": "Poll",
+          "path": "/exports/{{job}}",
+          "status": 200,
+          "poll": {
+            "field": "state",
+            "pending": ["queued", "running"],
+            "attempts": 4,
+            "ms": 300
+          },
+          "fields": { "id": "{{job}}", "state": "ready" },
+          "save": { "link": "url" }
+        },
+        { "name": "Download", "path": "{{link}}", "status": 200, "file": "pdf" }
+      ]
+    },
+    {
+      "id": "T02",
+      "name": "Unsupported format",
+      "steps": [
+        {
+          "name": "Reject CSV",
+          "method": "POST",
+          "path": "/exports",
+          "body": { "format": "csv" },
+          "status": 422,
+          "fields": { "error.code": "FORMAT" }
+        }
+      ]
+    }
+  ]
+}

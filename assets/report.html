@@ -1,0 +1,91 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:">
+<title>API evidence</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#16283e;font:15px system-ui}header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#142e47;color:white;padding:20px 3%;justify-content:space-between}
+main{display:grid;grid-template-columns: minmax(245px,24%) 1fr;gap:24px;padding:24px 3%}article{min-width:0}
+input,select,button{border:1px solid #cbd6e2;border-radius:7px;background:white;padding:10px;color:inherit;font:inherit;max-width:100%}button{cursor:pointer}button:hover,button.active{border-color:#06766b;background:#def5ef}
+aside button,input{display:block;width:100%;text-align:left;margin-bottom:7px}aside{max-height:85vh;overflow:auto}
+#copy{background:#006e61;color:white}canvas{width:100%;margin:18px 0;border-radius:8px}
+h2{margin:0}p{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}output{color:#006e61}
+@media(max-width:760px){main{display:block}aside{max-height:28vh;margin-bottom:18px}}
+</style>
+<header><strong id="title"></strong><span id="summary"></span></header>
+<main><aside><input id="search" placeholder="Search ID, case or verdict"><div id="list"></div></aside>
+<article><h2 id="name"></h2><p id="reason"></p>
+<section id="area"><nav><select id="step"></select><button id="copy">Copy image</button><button id="save">Save PNG</button><button id="curl">Copy cURL</button><output id="msg"></output></nav>
+<canvas id="image"></canvas><details><summary>Expected and recorded data</summary><pre id="raw"></pre></details></section></article></main>
+<script>
+const data=/*DATA*/
+const el=id=>document.getElementById(id),canvas=el('image'),ctx=canvas.getContext('2d')
+const pretty=o=>JSON.stringify(o,null,2)??'—'
+let current,row
+el('title').textContent=data.title
+el('summary').textContent=['PASS','FAIL','BLOCKED'].map(v=>v+' '+data.results.filter(x=>x.verdict===v).length).join('    /    ')
+function menu(){
+ el('list').replaceChildren()
+ for(const c of data.results){
+  const b=document.createElement('button')
+  b.textContent=c.id+' · '+c.verdict+'   '+c.name
+  if(!b.textContent.toLowerCase().includes(el('search').value.toLowerCase()))continue
+  b.className=c===current?'active':''
+  b.onclick=()=>select(c)
+  el('list').append(b)
+ }
+}
+function select(c){
+ current=c;menu()
+ el('name').textContent=c.id+' · '+c.name
+ el('reason').textContent=c.verdict+'  '+(c.reason||'')
+ el('area').hidden=!c.rows.length
+ el('step').replaceChildren(...c.rows.map((r,i)=>new Option((i+1)+' · '+(r.name||r.method)+' · '+(r.status||'—'),i)))
+ if(c.rows.length){el('step').selectedIndex=c.rows.length-1;render()}
+}
+function wrap(s,w){
+ ctx.font='17px monospace'
+ const lines=[]
+ for(const line of s.split('\n')){
+  let part=''
+  for(const ch of line){
+   if(ctx.measureText(part+ch).width>w){lines.push(part);part=''}
+   part+=ch
+  }
+  lines.push(part)
+ }
+ return lines
+}
+function render(){
+ row=current.rows[el('step').selectedIndex];el('msg').textContent=''
+ el('raw').textContent=pretty(row)
+ const a=wrap(pretty(row.body),555),b=wrap(pretty(row.response),555)
+ const url=wrap(row.method+'  '+row.url,1140)
+ const y=120+url.length*25
+ const limit=480, h=y+100+Math.min(limit,Math.max(a.length,b.length))*25
+ canvas.width=1200;canvas.height=h
+ const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+ const text=(s,x,y,c='#19334b',font='17px monospace',w=560)=>{ctx.fillStyle=c;ctx.font=font;ctx.fillText(s,x,y,w)}
+ rect(0,0,1200,h,'white');rect(0,0,1200,62,'#142e47')
+ text(data.title+'  /  '+current.id+'   '+current.name,24,39,'white','bold 20px system-ui',940)
+ text('CASE  '+current.verdict,1000,39,'white','bold 19px system-ui',180)
+ url.forEach((s,i)=>text(s,24,96+i*25,'#00756a','bold 18px monospace',1150))
+ rect(0,y-9,1200,46,'#e9f1f6');rect(598,y-9,1,h-y-40,'#cedbe8')
+ text('REQUEST   '+(row.name||''),24,y+21)
+ text('RESPONSE   HTTP '+(row.status||'—')+'   '+(row.ms??'—')+' ms',622,y+21)
+ for(const [lines,x] of [[a,24],[b,622]])lines.slice(0,limit).forEach((s,i)=>text(i===limit-1&&lines.length>limit?'[truncated — see details]':s,x,y+68+i*25))
+ rect(0,h-46,1200,46,'#e9f1f6')
+ text(row.time+'   /   API evidence   /   '+(Number(el('step').value)+1)+' of '+current.rows.length+'   /   '+(row.note||''),24,h-17,'#36536b','16px monospace',1140)
+}
+const png=()=>new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+el('copy').onclick=async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':png()})]);el('msg').textContent='Image copied'}catch{el('msg').textContent='Use Save PNG'}}
+el('save').onclick=async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await png());a.download='case-'+current.id+'-'+(Number(el('step').value)+1)+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+const quote=s=>"'"+s.replaceAll("'","'\\''")+"'"
+el('curl').onclick=async()=>{
+ const cmd=['curl','-X',quote(row.method),quote(row.url)]
+ if(row.auth)cmd.push('-H',quote('Authorization: Bearer {{access_token}}'))
+ for(const [k,v] of Object.entries(row.headers||{}))cmd.push('-H',quote(k+': '+v))
+ if(row.body!==undefined)cmd.push('-H',quote('Content-Type: application/json'),'--data-raw',quote(pretty(row.body)))
+ try{await navigator.clipboard.writeText(cmd.join(' '));el('msg').textContent='Copied · replace hidden values'}catch{el('msg').textContent='Clipboard unavailable'}
+}
+el('search').oninput=menu;el('step').onchange=render
+if(data.results.length)select(data.results[0])
+</script></html>

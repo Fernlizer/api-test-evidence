@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/scripts/
+!/scripts/*.mjs
+!/assets/
+!/assets/report.html
+!/examples/
+!/examples/demo.json
